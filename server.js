@@ -5,92 +5,97 @@ const axios = require('axios');
 const cors = require('cors');
 const path = require('path');
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+const WEATHER_URL = 'https://api.openweathermap.org/data/2.5/weather';
+const FORECAST_URL = 'https://api.openweathermap.org/data/2.5/forecast';
 
-const API_KEY = process.env.WEATHER_API_KEY;
+function getErrorDetails(error) {
+  const status = error.response && error.response.status;
+  const code = error.code;
+  const message = error.response && error.response.data && error.response.data.message;
 
-app.use(cors());
-app.use(express.static(path.join(__dirname, 'public')));
+  console.error('OpenWeatherMap request failed', { status, code, message });
 
-app.get('/weather', async (req, res) => {
-  const city = req.query.city;
-
-  if (!city) {
-    return res.status(400).json({ error: 'City is required' });
+  if (status === 404) {
+    return { status: 404, error: 'City not found. Check the spelling and try again.' };
+  }
+  if (status === 401) {
+    return { status: 502, error: 'Weather provider authentication failed. Please contact support.' };
+  }
+  if (status === 429) {
+    return { status: 503, error: 'Weather service is temporarily rate-limited. Please try again later.' };
   }
 
-  try {
-    const weatherResponse = await axios.get(
-      'https://api.openweathermap.org/data/2.5/weather',
-      {
-        params: {
-          q: city,
-          appid: API_KEY,
-          units: 'metric'
-        }
-      }
-    );
+  return { status: 502, error: 'Weather provider is unavailable. Please try again later.' };
+}
 
-    res.json(weatherResponse.data);
+function createApp({ weatherClient = axios, apiKey = process.env.WEATHER_API_KEY } = {}) {
+  const app = express();
 
-  } catch (error) {
-    res.status(500).json({ error: 'Could not fetch weather data' });
-  }
-});
+  app.use(cors());
+  app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/weather-by-coords', async (req, res) => {
-  const { lat, lon } = req.query;
+  async function fetchWeather(res, url, params, serviceName) {
+    if (typeof apiKey !== 'string' || !apiKey.trim()) {
+      console.error(`Cannot fetch ${serviceName}: WEATHER_API_KEY is not configured`);
+      return res.status(503).json({
+        error: 'Weather service is not configured. Please contact support.'
+      });
+    }
 
-  if (!lat || !lon) {
-    return res.status(400).json({ error: 'Latitude and longitude are required' });
-  }
-
-  try {
-    const response = await axios.get(
-      'https://api.openweathermap.org/data/2.5/weather',
-      {
-        params: {
-          lat,
-          lon,
-          appid: API_KEY,
-          units: 'metric'
-        }
-      }
-    );
-    res.json(response.data);
-  } catch (error) {
-    console.error("Coords Error:", error.message);
-    res.status(500).json({ error: "Failed to fetch by coordinates" });
-  }
-});
-
-app.get('/forecast', async (req, res) => {
-  const city = req.query.city;
-
-  if (!city) {
-    return res.status(400).json({ error: 'City is required' });
+    try {
+      const response = await weatherClient.get(url, {
+        params: { ...params, appid: apiKey.trim(), units: 'metric' }
+      });
+      return res.json(response.data);
+    } catch (error) {
+      const details = getErrorDetails(error);
+      return res.status(details.status).json({ error: details.error });
+    }
   }
 
-  try {
-    const forecastResponse = await axios.get(
-      'https://api.openweathermap.org/data/2.5/forecast',
-      {
-        params: {
-          q: city,
-          appid: API_KEY,
-          units: 'metric'
-        }
-      }
-    );
+  app.get('/weather', async (req, res) => {
+    const city = req.query.city;
+    if (typeof city !== 'string' || !city.trim()) {
+      return res.status(400).json({ error: 'City is required' });
+    }
 
-    res.json(forecastResponse.data);
+    return fetchWeather(res, WEATHER_URL, { q: city.trim() }, 'weather');
+  });
 
-  } catch (error) {
-    res.status(500).json({ error: 'Could not fetch forecast data' });
-  }
-});
+  app.get('/weather-by-coords', async (req, res) => {
+    const { lat, lon } = req.query;
+    const latitude = Number(lat);
+    const longitude = Number(lon);
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+    if (typeof lat !== 'string' || !lat.trim() ||
+        typeof lon !== 'string' || !lon.trim() ||
+        !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return res.status(400).json({
+        error: 'Valid latitude and longitude are required'
+      });
+    }
+
+    return fetchWeather(res, WEATHER_URL, { lat: latitude, lon: longitude }, 'weather');
+  });
+
+  app.get('/forecast', async (req, res) => {
+    const city = req.query.city;
+    if (typeof city !== 'string' || !city.trim()) {
+      return res.status(400).json({ error: 'City is required' });
+    }
+
+    return fetchWeather(res, FORECAST_URL, { q: city.trim() }, 'forecast');
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  createApp().listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = { createApp };

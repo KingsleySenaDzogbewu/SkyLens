@@ -17,6 +17,25 @@ function setStatusMessage(text, isError = false) {
   el.style.color = isError ? '#ffadad' : '#fee75c';
 }
 
+async function readApiResponse(response) {
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(response.ok
+      ? 'The server returned an invalid response.'
+      : `Weather request failed (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(data && typeof data.error === 'string'
+      ? data.error
+      : `Weather request failed (HTTP ${response.status}).`);
+  }
+
+  return data;
+}
+
 function getRecentCities() {
   try {
     const saved = localStorage.getItem('recentCities');
@@ -73,7 +92,7 @@ async function fetchForecast(city) {
   
   try {
     const response = await fetch(url);
-    const data = await response.json();
+    const data = await readApiResponse(response);
     
     const forecastContainer = document.querySelector('.forecast-container');
     if (!forecastContainer) return; 
@@ -100,6 +119,7 @@ async function fetchForecast(city) {
     });
   } catch (error) {
     console.error("Error fetching forecast:", error);
+    setStatusMessage(`Forecast unavailable: ${error.message || 'Please try again later.'}`, true);
   }
 }
 
@@ -232,15 +252,12 @@ window.onload = () => {
       try {
         const url = `/weather-by-coords?lat=${lat}&lon=${lon}`;
         const response = await fetch(url);
-        const data = await response.json();
-        
-        if (response.ok) {
-          updateUI(data); 
-          fetchForecast(data.name); 
-        }
+        const data = await readApiResponse(response);
+        updateUI(data);
+        fetchForecast(data.name);
       } catch (error) {
         console.error("Auto-detect failed:", error);
-        setStatusMessage('Location detection failed. Please search manually.', true);
+        setStatusMessage(error.message || 'Location detection failed. Please search manually.', true);
       }
     }, (error) => {
       console.log("Location access denied.");
@@ -303,20 +320,14 @@ function fetchWeatherInfo() {
   if (!city) return alert('Please enter a city');
 
   fetch(`/weather?city=${encodeURIComponent(city)}`)
-    .then((res) => res.json())
+    .then(readApiResponse)
     .then((weatherInfo) => {
-      if (weatherInfo.error) {
-        alert(weatherInfo.error);
-        return;
-      }
-
-      
       updateUI(weatherInfo);
       fetchForecast(weatherInfo.name);
     })
     .catch((error) => {
       console.error('Error fetching weather:', error);
-      setStatusMessage('Could not fetch weather. Try again.', true);
+      setStatusMessage(error.message || 'Could not fetch weather. Try again.', true);
     });
 }
 

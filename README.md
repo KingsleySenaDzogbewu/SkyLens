@@ -17,3 +17,15 @@ API Integration: OpenWeatherMap API (Current & Forecast Data)
 Design: Glassmorphism CSS Principles
 
 Live Demo: https://skylens-swpk.onrender.com/
+
+## Running locally
+
+Set `WEATHER_API_KEY` in a `.env` file in the backend project directory before starting the server:
+
+```env
+WEATHER_API_KEY=your_openweathermap_api_key
+```
+
+Install dependencies with `npm install`, then start the server with `npm start`. Keep `.env` private and do not put the key in frontend code.
+
+For Render, add `WEATHER_API_KEY` under the service's **Environment** settings using the same exact variable name, then redeploy or restart the service. The key must be active for the OpenWeatherMap current-weather and forecast endpoints.
